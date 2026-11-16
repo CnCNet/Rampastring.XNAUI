@@ -6,24 +6,107 @@ namespace Rampastring.XNAUI.XNAControls;
 
 /// <summary>
 /// A vertical scroll bar that can be utilized for various other controls.
+/// Renders using textures for the thumb (top, middle, bottom parts) and background,
+/// and provides up/down arrow buttons.
 /// </summary>
 /// <remarks>
 /// See also the sibling <see cref="XNAHorizontalScrollBar"/> class.
+/// Inherits scroll state and math from <see cref="XNAScrollBarBase"/>.
 /// </remarks>
-public class XNAScrollBar : XNAControl
+public class XNAScrollBar : XNAScrollBarBase
 {
-    private const int MIN_BUTTON_HEIGHT = 10;
-
     /// <summary>
     /// Creates a new scroll bar.
     /// </summary>
     /// <param name="windowManager">The game window manager.</param>
     public XNAScrollBar(WindowManager windowManager) : base(windowManager)
     {
+        ClientRectangleUpdated += XNAScrollBar_ClientRectangleUpdated;
+    }
+
+    private void XNAScrollBar_ClientRectangleUpdated(object sender, EventArgs e)
+    {
+        // The buttons are created in Initialize; thin-mode scroll bars have no buttons.
+        if (btnScrollDown == null)
+            return;
+
+        btnScrollDown.ClientRectangle = new Rectangle(0,
+            Height - btnScrollDown.Height,
+            btnScrollDown.Width, btnScrollDown.Height);
+        Refresh();
+    }
+
+    /// <summary>
+    /// Returns the width of the scroll bar's up-arrow texture,
+    /// or <see cref="ScrollBarWidth"/> in thin mode.
+    /// The texture is loaded lazily so thin-mode scroll bars never touch
+    /// the sb*.png assets (and callers may query the width before Initialize).
+    /// Overridden to avoid circular dependency with <see cref="XNAControl.Width"/>.
+    /// </summary>
+    public override int ScrollWidth => Thin ? ScrollBarWidth : UpArrowTexture.Width;
+
+    private Texture2D UpArrowTexture => upArrowTexture ??= AssetLoader.LoadTexture("sbUpArrow.png");
+
+    /// <summary>
+    /// Whether the scroll bar renders in a thin style: a solid track and thumb drawn with
+    /// <see cref="XNAControl.FillRectangle"/> at <see cref="ScrollBarWidth"/> pixels wide,
+    /// without up/down buttons and without the scroll bar's own click and drag handling
+    /// (input is then driven by the owning control, e.g. a drop-down list).
+    /// Must be set before the control is initialized.
+    /// </summary>
+    public bool Thin { get; set; }
+
+    /// <summary>
+    /// The width of the track and thumb in thin mode, in pixels.
+    /// </summary>
+    public int ScrollBarWidth { get; set; } = 3;
+
+    /// <summary>
+    /// Background color of the track in thin mode.
+    /// </summary>
+    public Color BarColor { get; set; } = Color.Black;
+
+    /// <summary>
+    /// Fill color of the thumb in thin mode.
+    /// </summary>
+    public Color ThumbColor { get; set; } = Color.White;
+
+    /// <summary>
+    /// Border color around the thumb in thin mode.
+    /// </summary>
+    public Color ThumbBorderColor { get; set; } = Color.Gray;
+
+    private XNAButton btnScrollUp;
+
+    private XNAButton btnScrollDown;
+
+    private Texture2D upArrowTexture;
+
+    private Texture2D background;
+    private Texture2D thumbMiddle;
+    private Texture2D thumbTop;
+    private Texture2D thumbBottom;
+
+    private bool isHeldDown = false;
+
+    public override void Initialize()
+    {
+        // The drop-down list adds and removes this scroll bar as a child control
+        // every time it opens and closes, so initialization can run more than once.
+        if (Initialized)
+            return;
+
+        base.Initialize();
+
+        // Thin-mode scroll bars have no buttons or textures of their own;
+        // input and layout are driven by the owning control (e.g. a drop-down list).
+        if (Thin)
+            return;
+
         ExclusiveInputCapture = true;
         HandlesDragging = true;
 
-        var scrollUpTexture = AssetLoader.LoadTexture("sbUpArrow.png");
+        var scrollUpTexture = UpArrowTexture;
 
         btnScrollUp = new XNAButton(WindowManager);
         btnScrollUp.Name = nameof(btnScrollUp);
@@ -42,277 +125,98 @@ public class XNAScrollBar : XNAControl
         if (AssetLoader.AssetExists("sbDownArrowHovered.png"))
             btnScrollDown.HoverTexture = AssetLoader.LoadTexture("sbDownArrowHovered.png");
 
-        ClientRectangleUpdated += XNAScrollBar_ClientRectangleUpdated;
-    }
-
-    private void XNAScrollBar_ClientRectangleUpdated(object sender, EventArgs e)
-    {
-        btnScrollDown.ClientRectangle = new Rectangle(0,
-            Height - btnScrollDown.Height,
-            btnScrollDown.Width, btnScrollDown.Height);
-        Refresh();
-    }
-
-    /// <summary>
-    /// Raised when the scroll bar is scrolled. 
-    /// </summary>
-    public event EventHandler Scrolled;
-
-    /// <summary>
-    /// Raised when the scroll bar is scrolled and it reaches its lowest value.
-    /// </summary>
-    public event EventHandler ScrolledToBottom;
-
-    /// <summary>
-    /// The height of the entire scrollable area.
-    /// For example in a list box, the sum of the height of its items.
-    /// </summary>
-    public int Length { get; set; }
-
-    /// <summary>
-    /// The number of pixels that the scrollable parent control
-    /// is able to display at once.
-    /// </summary>
-    public int DisplayedPixelCount { get; set; }
-
-    /// <summary>
-    /// The scroll bar's current position.
-    /// The parent of the scroll-bar has to keep the scrollbar up-to-date when the 
-    /// view of the parent changes.
-    /// </summary>
-    public int ViewTop { get; set; }
-
-    /// <summary>
-    /// How many pixels to scroll at once.
-    /// </summary>
-    public int ScrollStep { get; set; } = 10;
-
-    /// <summary>
-    /// Returns the width of the scroll bar.
-    /// </summary>
-    public int ScrollWidth
-    {
-        get => btnScrollUp.IdleTexture.Width;
-    }
-
-    private int thumbHeight;
-
-    private int scrollablePixels;
-
-    private int buttonMinY = 0;
-
-    private int buttonMaxY = 0;
-
-    private int buttonY = 0;
-
-    private XNAButton btnScrollUp;
-
-    private XNAButton btnScrollDown;
-
-    private Texture2D background;
-    private Texture2D thumbMiddle;
-    private Texture2D thumbTop;
-    private Texture2D thumbBottom;
-
-    private bool isHeldDown = false;
-
-    public override void Initialize()
-    {
-        base.Initialize();
-
         AddChild(btnScrollUp);
         AddChild(btnScrollDown);
 
-        btnScrollUp.LeftClick += BtnScrollUp_LeftClick;
-        btnScrollDown.LeftClick += BtnScrollDown_LeftClick;
+        btnScrollUp.LeftClick += (s, e) => ScrollUp();
+        btnScrollDown.LeftClick += (s, e) => ScrollDown();
 
         background = AssetLoader.LoadTexture("sbBackground.png");
         thumbMiddle = AssetLoader.LoadTexture("sbMiddle.png");
         thumbTop = AssetLoader.LoadTexture("sbThumbTop.png");
         thumbBottom = AssetLoader.LoadTexture("sbThumbBottom.png");
+
+        HeaderHeight = btnScrollUp.Height;
+        FooterHeight = btnScrollDown.Height;
+
+        // Recalculate with the now-known header/footer sizes; the owner may have
+        // changed Length/DisplayedPixelCount (and triggered Refresh) before initialization.
+        Refresh();
     }
 
     public override void Kill()
     {
-        // These textures are cached, don't allow the buttons to dispose them
-        btnScrollDown.IdleTexture = null;
-        btnScrollDown.HoverTexture = null;
-        btnScrollUp.IdleTexture = null;
-        btnScrollUp.HoverTexture = null;
+        // Thin-mode scroll bars have no buttons. These textures are cached,
+        // don't allow the buttons to dispose them.
+        if (btnScrollDown != null)
+        {
+            btnScrollDown.IdleTexture = null;
+            btnScrollDown.HoverTexture = null;
+            btnScrollUp.IdleTexture = null;
+            btnScrollUp.HoverTexture = null;
+        }
 
         base.Kill();
     }
 
-    /// <summary>
-    /// Scrolls up when the user presses on the "scroll up" arrow.
-    /// </summary>
-    private void BtnScrollUp_LeftClick(object sender, EventArgs e)
+    /// <inheritdoc/>
+    protected override void OnRefreshNoScroll()
     {
-        if (ViewTop > 0)
-        {
-            ViewTop -= ScrollStep;
-            if (ViewTop < 0)
-                ViewTop = 0;
-        }
+        // The buttons only exist on non-thin scroll bars, and only after Initialize;
+        // Refresh can be triggered earlier via ClientRectangleUpdated.
+        if (btnScrollUp == null)
+            return;
 
-        RefreshButtonY();
-
-        Scrolled?.Invoke(this, EventArgs.Empty);
+        btnScrollUp.Disable();
+        btnScrollDown.Disable();
     }
 
-    /// <summary>
-    /// Scrolls down when the user presses on the "scroll down" arrow.
-    /// </summary>
-    private void BtnScrollDown_LeftClick(object sender, EventArgs e)
+    /// <inheritdoc/>
+    protected override void OnRefreshWithScroll()
     {
-        int nonDisplayedLines = Length - DisplayedPixelCount;
+        if (btnScrollUp == null)
+            return;
 
-        if (ViewTop < nonDisplayedLines)
-            ViewTop = Math.Min(ViewTop + ScrollStep, nonDisplayedLines);
-
-        RefreshButtonY();
-
-        Scrolled?.Invoke(this, EventArgs.Empty);
+        btnScrollUp.Enable();
+        btnScrollDown.Enable();
     }
 
-    /// <summary>
-    /// Returns a bool that tells whether there's enough items in a list for 
-    /// the scrollbar to be drawn.
-    /// </summary>
-    public bool IsDrawn()
-    {
-        return scrollablePixels > 0;
-    }
-
-    /// <summary>
-    /// Refreshes the scroll bar's thumb size.
-    /// </summary>
-    public void Refresh()
-    {
-        int height = Height -
-            btnScrollUp.Height - btnScrollDown.Height;
-
-        int nonDisplayedLines = Length - DisplayedPixelCount;
-
-        if (nonDisplayedLines <= 0)
-        {
-            thumbHeight = height;
-            scrollablePixels = 0;
-            btnScrollDown.Disable();
-            btnScrollUp.Disable();
-        }
-        else
-        {
-            thumbHeight = Math.Max(height - (int)(height * nonDisplayedLines / (double)Length),
-                MIN_BUTTON_HEIGHT);
-
-            scrollablePixels = height - thumbHeight;
-
-            btnScrollDown.Enable();
-            btnScrollUp.Enable();
-        }
-
-        buttonMinY = btnScrollUp.Bottom + thumbHeight / 2;
-        buttonMaxY = Height - btnScrollDown.Height - (thumbHeight / 2);
-
-        RefreshButtonY();
-    }
-
-    /// <summary>
-    /// Scrolls the scrollbar when it's clicked on.
-    /// </summary>
+    /// <inheritdoc/>
     public override void OnLeftClick(InputEventArgs inputEventArgs)
     {
-        if (IsDrawn())
+        if (Thin)
+        {
+            // Thin mode has no click handling of its own; the owning control
+            // (e.g. the drop-down list) decides what a click on the bar means.
+            base.OnLeftClick(inputEventArgs);
+        }
+        else if (IsDrawn())
         {
             inputEventArgs.Handled = true;
             base.OnLeftClick(inputEventArgs);
 
-            Scroll();
+            HandleTrackClick(GetCursorPoint());
         }
     }
 
-    /// <summary>
-    /// Scrolls the scrollbar if the user presses the mouse left button
-    /// while moving the cursor over the scrollbar.
-    /// </summary>
+    /// <inheritdoc/>
     public override void OnMouseMove()
     {
         base.OnMouseMove();
 
-        if (Cursor.LeftDown)
+        // Thin mode has no thumb dragging of its own (see OnLeftClick).
+        if (Thin)
+            return;
+
+        // Only start dragging if the left button was pressed on this scroll bar;
+        // otherwise a drag that started on another control (e.g. an open drop-down)
+        // would move the thumb as soon as the cursor crosses the scroll bar.
+        if (Cursor.LeftDown && IsLeftPressedOn)
         {
-            Scroll();
+            HandleTrackClick(GetCursorPoint());
             isHeldDown = true;
             WindowManager.SelectedControl = this;
         }
-    }
-
-    private void Scroll()
-    {
-        var point = GetCursorPoint();
-
-        if (point.Y < btnScrollUp.Bottom
-            || point.Y > btnScrollDown.Y)
-        {
-            return;
-        }
-
-        if (point.Y <= buttonMinY || DisplayedPixelCount >= Length)
-        {
-            ViewTop = 0;
-            RefreshButtonY();
-            Scrolled?.Invoke(this, EventArgs.Empty);
-            return;
-        }
-
-        if (point.Y >= buttonMaxY)
-        {
-            ViewTop = Length - DisplayedPixelCount;
-            RefreshButtonY();
-            Scrolled?.Invoke(this, EventArgs.Empty);
-            ScrolledToBottom?.Invoke(this, EventArgs.Empty);
-            return;
-        }
-
-        double difference = buttonMaxY - buttonMinY;
-
-        double location = point.Y - buttonMinY;
-
-        int nonDisplayedLines = Length - DisplayedPixelCount;
-
-        ViewTop = (int)(location / difference * nonDisplayedLines);
-        RefreshButtonY();
-
-        Scrolled?.Invoke(this, EventArgs.Empty);
-    }
-
-    /// <summary>
-    /// Updates the top item index of the scroll bar,
-    /// and the vertical position of the scroll bar's thumb.
-    /// </summary>
-    public void RefreshButtonY(int viewTop)
-    {
-        ViewTop = viewTop;
-        RefreshButtonY();
-    }
-
-    /// <summary>
-    /// Updates the vertical position of the scroll bar's thumb.
-    /// </summary>
-    public void RefreshButtonY()
-    {
-        int nonDisplayedLines = Length - DisplayedPixelCount;
-
-        if (nonDisplayedLines <= 0)
-        {
-            buttonY = btnScrollUp.RenderRectangle().Bottom;
-            return;
-        }
-
-        buttonY = Math.Min(
-            buttonMinY + (int)(((ViewTop / (double)nonDisplayedLines) * scrollablePixels) - thumbHeight / 2),
-            Height - btnScrollDown.Height - thumbHeight);
     }
 
     /// <summary>
@@ -334,26 +238,38 @@ public class XNAScrollBar : XNAControl
             }
             else
             {
-                Scroll();
+                HandleTrackClick(GetCursorPoint());
             }
         }
     }
 
     /// <summary>
-    /// Draws the scroll bar.
+    /// Draws the scroll bar: background track, then the three-part thumb
+    /// (top cap, stretched middle, bottom cap).
     /// </summary>
     /// <param name="gameTime">Provides a snapshot of timing values.</param>
     public override void Draw(GameTime gameTime)
     {
         if (scrollablePixels > 0)
         {
-            DrawTexture(background, new Rectangle(0, 0, Width, Height), Color.White);
+            if (Thin)
+            {
+                FillRectangle(new Rectangle(0, 0, ScrollBarWidth, Height), BarColor);
 
-            DrawTexture(thumbTop, new Rectangle(0, buttonY, ScrollWidth, thumbTop.Height), RemapColor);
-            DrawTexture(thumbBottom, new Rectangle(0,
-                buttonY + thumbHeight - thumbBottom.Height, ScrollWidth, thumbBottom.Height), Color.White);
-            DrawTexture(thumbMiddle, new Rectangle(0,
-                buttonY + thumbTop.Height, ScrollWidth, thumbHeight - thumbTop.Height - thumbBottom.Height), Color.White);
+                Rectangle thumbRect = new Rectangle(0, buttonY, ScrollBarWidth, thumbHeight);
+                FillRectangle(thumbRect, ThumbColor);
+                DrawRectangle(thumbRect, ThumbBorderColor, 1);
+            }
+            else
+            {
+                DrawTexture(background, new Rectangle(0, 0, Width, Height), Color.White);
+
+                DrawTexture(thumbTop, new Rectangle(0, buttonY, ScrollWidth, thumbTop.Height), RemapColor);
+                DrawTexture(thumbBottom, new Rectangle(0,
+                    buttonY + thumbHeight - thumbBottom.Height, ScrollWidth, thumbBottom.Height), Color.White);
+                DrawTexture(thumbMiddle, new Rectangle(0,
+                    buttonY + thumbTop.Height, ScrollWidth, thumbHeight - thumbTop.Height - thumbBottom.Height), Color.White);
+            }
         }
 
         base.Draw(gameTime);
